@@ -1,0 +1,16 @@
+torch>=2.3.0
+networkx>=3.2
+transformers>=4.44.0
+accelerate==0.24.1
+fsspec<=2025.10.0
+datasets>=2.21.0
+trl==0.8.6
+peft>=0.12.0
+huggingface_hub>=0.23.0
+sentencepiece>=0.1.99
+safetensors>=0.4.3
+numpy>=1.26.0
+tqdm>=4.66.0
+rich>=13.7.0
+jupyter>=1.0.0
+streamlit>=1.39.0
