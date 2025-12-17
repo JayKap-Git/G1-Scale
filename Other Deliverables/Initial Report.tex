@@ -1,0 +1,181 @@
+% This is the LaTeX code for your 2-page project report, formatted using the log_2025 template.
+% It incorporates SNAP and Network Repository datasets and moves the pipeline table to the body.
+
+\documentclass{article}
+\usepackage{log_2025}						% for camera-ready version
+\usepackage{booktabs}						% professional-quality tables
+\usepackage{multirow}						% tabular cells spanning multiple rows
+\usepackage{amsfonts}						% blackboard math symbols
+\usepackage{amsmath}						% math environments
+\usepackage{graphicx}						% figures
+\usepackage{enumerate}                      % custom itemized lists
+\usepackage{xcolor}                         % for coloring text if needed
+\usepackage{tabularx}                       % for better table column width control
+
+% If you want to use natbib:
+\usepackage[numbers,compress,sort]{natbib}	% for numerical citations
+
+% We use placeholder citations in the text which should be defined in 'reference.bib'
+
+\title[]{Scaling LLM Graph Reasoning to Extreme Scale via Tool-Augmented Reinforcement Learning (G1-Scale)}
+
+\author{%
+Daksh Tyagi\\
+Department of Computer Science \\
+\ID{2023A7PS0647P}\And
+Jayant Kapoor\\
+Department of Computer Science\\
+\ID{2023A7PS1099P}\And
+Rohan Vashishth\\
+Department of Computer Science\\
+\ID{2023A7PS503P}
+}
+
+\begin{document}
+
+
+
+\begin{abstract}
+The paper, \textbf{G1: Teaching LLMs to Reason on Graphs with Reinforcement Learning}, successfully demonstrates that Reinforcement Learning (RL) on synthetic graph-theoretic tasks can significantly improve LLMs' graph reasoning capabilities. However, its direct application is limited by the **LLM context window bottleneck** when dealing with massive real-world graphs (e.g., thousands of nodes). This project proposes \textbf{G1-Scale}, an \textbf{LLM-Agent with a dedicated Graph Traversal Tool (GTT)}. Our approach shifts the LLM's role from raw data processing to **strategic reasoning and external tool orchestration**. The LLM-Agent iteratively guides graph exploration via the GTT (implemented using \texttt{NetworkX}) to solve problems on real-world, context-window-breaking datasets from the SNAP and Network Repository collections. The project uses a staged training approach combining **Supervised Fine-Tuning (SFT)** for tool-use instruction and \textbf{Reinforcement Learning with Verifiable Reward (RLVR)} with an explicit efficiency penalty, ensuring the agent learns both accuracy and optimal query execution within the four-week timeline.
+\end{abstract}
+
+\section{Introduction}
+Large Language Models (LLMs) excel at natural language understanding and reasoning but struggle fundamentally with the combinatorial complexity and context limitations imposed by large-scale graph structures \cite{cite:g1}. The original $G1$ work effectively demonstrates that RL can elicit strong graph reasoning on smaller, synthetic problems. Our project extends this by tackling the crucial challenge of scale. We propose to model graph problem-solving as a **Tool-Use** task, where the LLM acts as a strategic planner, directing a high-performance external tool, the **Graph Traversal Tool (GTT)**, to navigate a graph too large to fit in the model's context. This approach is essential for realizing LLM-based graph reasoning in real-world applications such as biological networks or infrastructure mapping.
+
+\section{Related work}
+Our work builds on recent trends in LLM reasoning, particularly focusing on reinforcement learning and tool-augmented agents.
+
+\subsection{LLM Reasoning and Reinforcement Learning}
+The foundation of our approach is the RL methodology demonstrated in \textbf{$G1$}, which we aim to generalize to a tool-use paradigm. The shift from outcome-only rewards to process-based feedback is critical for training complex reasoning agents.
+\begin{enumerate}[\textbullet]
+    \item \textbf{Rewarding Graph Reasoning Process makes LLMs more Generalized Reasoners} (2025) \cite{cite:graphprm}: Introduces Process Reward Models (PRMs) to enhance LLM reasoning by providing step-wise feedback on graph tasks, supporting the use of process-level RL.
+    \item \textbf{Generalizable LLM Learning of Graph Synthetic Data with Reinforcement Learning} (2025) \cite{cite:genrl}: Validates the efficacy of RL on synthetic graph data and explores the superiority of process-based rewards over purely solution-based rewards, informing our reward shaping with an explicit efficiency penalty.
+    \item \textbf{GraphInstruct: Empowering Large Language Models with Graph Understanding and Reasoning Capability} (KDD 2024) \cite{cite:graphinstruct}: Confirms the effectiveness of Supervised Fine-Tuning (SFT) on high-quality Chain-of-Thought (CoT) data for explicitly training LLMs in graph problem-solving, which serves as our critical initialization step.
+\end{enumerate}
+
+\subsection{Tool-Use and Context Scaling}
+Our methodology directly addresses the context limitation, a central theme in recent LLM research, by employing external tools rather than solely relying on context window size expansion.
+\begin{enumerate}[\textbullet]
+    \setcounter{enumi}{3} % Start enumeration from 4
+    \item \textbf{Graph-Augmented Reasoning: Evolving Step-by-Step Knowledge Graph Retrieval for LLM Reasoning} (2025) \cite{cite:graphaug}: Explores integrating Knowledge Graphs (KGs) with LLMs for dynamic, step-by-step reasoning, justifying our choice to teach the LLM to perform iterative retrieval (tool calls) for problem-solving.
+    \item \textbf{Long Context RAG Performance of LLMs} (2024) \cite{cite:longrag}: Discusses the limitations of Retrieval-Augmented Generation (RAG) and notes that model performance can degrade after certain context lengths, directly justifying our tool-augmented approach as a more robust scaling alternative.
+    \item \textbf{Is Long Context All You Need? Leveraging LLM's Extended Context for NL2SQL} (2025) \cite{cite:longnl2sql}: Investigates the potential of extremely long context windows (up to millions of tokens) but concludes that a tool-use paradigm remains essential for complex, algorithmic tasks on structured data, reinforcing our design choice.
+\end{enumerate}
+
+\section{Datasets}
+The project relies on two distinct datasets:
+
+\begin{enumerate}[\textbullet]
+    \item \textbf{Erdős Dataset (Base SFT/RL):} The original synthetic graph-theoretic dataset curated in the $G1$ paper. We will use the \textbf{100k training samples} for initial Supervised Fine-Tuning (SFT) to establish the base graph reasoning format.
+    \item \textbf{Real-World Large-Scale Test Sets (RL \& Evaluation):} We adopt large, existing real-world graphs to ensure the agent scales to realistic network structures. These graphs have node/edge counts that exceed the effective context window of the LLM, necessitating the use of the GTT.
+    \begin{itemize}
+        \item \textbf{Source:} Graphs are drawn from the **Stanford Large Network Dataset Collection (SNAP)** and the **Network Repository**.
+        \item \textbf{Representative Graphs (Examples):}
+        \begin{itemize}
+            \item \textbf{SNAP: `ego-Facebook`} (4,039 nodes, 88K edges - social network)
+            \item \textbf{SNAP: `ca-GrQc`} (5,242 nodes, 14K edges - collaboration network)
+            \item \textbf{Network Repository: `soc-advogato`} (5,107 nodes, 54K edges - trust network)
+        \end{itemize}
+        \item \textbf{Tasks Generation:} For each graph, training/evaluation samples are generated for long-range problems: **Shortest Path** (between distant nodes), **Graph Diameter** estimation, and **Connected Components** detection.
+        \item \textbf{Format Constraint:} The full graph structure (adjacency list) is **only** loaded into the GTT. The LLM receives only a brief problem description and the Graph ID (e.g., "Find the shortest path in `ego-Facebook` between Node 10 and Node 500"). This enforces tool-use.
+    \end{itemize}
+\end{enumerate}
+
+\section{Methodology}
+The **G1-Scale** pipeline is a **Tool-Augmented LLM Agent** that executes a sequence of \texttt{THINK} and \texttt{TOOL CALL} actions.
+
+\subsection{System Components}
+\begin{enumerate}[\textbullet]
+    \item \textbf{Base LLM Selection and Initialization:} An open-source LLM (e.g., \textbf{Llama-3-8B} or \textbf{Qwen2.5-7B}) is selected and initialized by SFT on the original Erdős dataset to establish foundational graph reasoning ability.
+    \item \textbf{Graph Traversal Tool (GTT):} A dedicated, stateful software module (Python/\texttt{NetworkX}) manages the large graph in memory. It exposes a controlled API:
+    \begin{itemize}
+        \item \texttt{GTT.get\_neighbors(node\_id)}
+        \item \texttt{GTT.check\_connectivity(node\_a, node\_b)}
+        \item \texttt{GTT.run\_bfs(start\_node, depth)}
+        \item \texttt{GTT.get\_property(graph\_id, property\_name)}
+    \end{itemize}
+    \item \textbf{LLM-Agent Decision Loop:} The LLM iteratively generates a \textbf{Chain-of-Thought (CoT)} reasoning path, followed by a structured \textbf{Tool Call} (e.g., \texttt{Tool: GTT.get\_neighbors(34)}). The GTT returns a concise \textbf{Observation} (tool output) which updates the context for the next step.
+\end{enumerate}
+
+\subsection{Reinforcement Learning for Tool Use (RLVR)}
+The agent is fine-tuned using an RL algorithm like GRPO (a variant of PPO).
+\begin{enumerate}[\textbullet]
+    \item \textbf{State:} The current state is defined by the initial problem description plus the full history of CoT steps and GTT tool calls/observations (the trajectory).
+    \item \textbf{Action:} Generating the next token sequence, which can be a natural language $\texttt{THINK}$ step or a structured $\texttt{GTT.query()}$ action.
+    \item \textbf{Reward:} A \textbf{Verifiable Reward} is structured as:
+    \begin{itemize}
+        \item \textbf{Outcome Reward (Accuracy):} $+1.0$ for a correct final answer.
+        \item \textbf{Process Penalty (Efficiency):} A small negative reward, $\epsilon$, is applied for \textbf{each $\texttt{GTT.query()}$ call}. This explicitly trains the model to learn efficient graph traversal strategies (e.g., smart pruning or localized search) and minimize redundant tool use.
+    \end{itemize}
+\end{enumerate}
+
+\section{4-Week Project Timeline}
+The project timeline is structured to ensure a robust deployment of the complex RL and tool-augmented system within the four-week constraint.
+
+\begin{table}[h]
+\centering
+\caption{G1-Scale 4-Week Project Timeline}
+\label{tab:timeline}
+\begin{tabularx}{\textwidth}{p{1.5cm}Xp{9.5cm}}
+\toprule
+\textbf{Week} & \textbf{Phase} & \textbf{Goals \& Deliverables} \\
+\midrule
+\textbf{Week 1} & Infrastructure \& Setup & 1. Select and load the open-source LLM (\textbf{Llama-3-8B}). 2. Complete the **Graph Traversal Tool (GTT) API** and integrate it with \texttt{NetworkX}. 3. Load **SNAP/Network Repository** graphs and generate the **1,000+ training/test problems** (Shortest Path, Diameter). \\
+\midrule
+\textbf{Week 2} & Supervised Fine-Tuning (SFT) & 1. Generate a high-quality "expert" CoT demonstration set (500-1,000 samples) showing the correct **GTT Tool-Call Syntax and Strategy**. 2. Perform **CoT-SFT** on the base LLM to reliably teach initial reasoning and tool-use syntax. \\
+\midrule
+\textbf{Week 3} & Reinforcement Learning (RL) Training & 1. Initialize the **RL training pipeline** (PPO/GRPO) from the SFT checkpoint. 2. Conduct a small \textbf{Hyperparameter Search} for the optimal learning rate and PPO parameters. Begin RL training on the large-scale graph datasets. \\
+\midrule
+\textbf{Week 4} & Final Evaluation \& Reporting & 1. Complete the full RL training run. 2. **Final Evaluation:** Compare accuracy and GTT call efficiency against SFT and CoT baselines on the held-out test set. 3. Synthesize results and complete the 2-page project report. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+
+
+
+\end{document}
+
+% --- CONTENT FOR reference.bib (TO BE ADDED TO YOUR OVERLEAF FILE) ---
+% @article{cite:g1,
+%   author = {Guo, Xiaojun and Jegelka, Stefanie and Li, Ang and Wang, Yifei and Wang, Yisen},
+%   title = {G1: Teaching LLMs to Reason on Graphs with Reinforcement Learning},
+%   journal = {arXiv preprint arXiv:2505.18499},
+%   year = {2025}
+% }
+% @article{cite:graphprm,
+%   author = {Liu, J. and et al.},
+%   title = {Rewarding Graph Reasoning Process makes LLMs more Generalized Reasoners},
+%   journal = {arXiv preprint arXiv:2503.00845},
+%   year = {2025}
+% }
+% @article{cite:graphaug,
+%   author = {Wang, Y. and et al.},
+%   title = {Graph-Augmented Reasoning: Evolving Step-by-Step Knowledge Graph Retrieval for LLM Reasoning},
+%   journal = {arXiv preprint arXiv:2503.01642},
+%   year = {2025}
+% }
+% @article{cite:genrl,
+%   author = {Chen, Z. and et al.},
+%   title = {Generalizable LLM Learning of Graph Synthetic Data with Reinforcement Learning},
+%   journal = {arXiv preprint arXiv:2506.00845},
+%   year = {2025}
+% }
+% @inproceedings{cite:graphinstruct,
+%   author = {Tang, R. and et al.},
+%   title = {GraphInstruct: Empowering Large Language Models with Graph Understanding and Reasoning Capability},
+%   booktitle = {Proceedings of the ACM SIGKDD International Conference on Knowledge Discovery and Data Mining (KDD)},
+%   year = {2024}
+% }
+% @article{cite:longrag,
+%   author = {Patel, A. and et al.},
+%   title = {Long Context RAG Performance of LLMs},
+%   journal = {Databricks Blog (Aug 2024)},
+%   year = {2024}
+% }
+% @article{cite:longnl2sql,
+%   author = {Pourreza, H. and et al.},
+%   title = {Is Long Context All You Need? Leveraging LLM's Extended Context for NL2SQL},
+%   journal = {arXiv preprint arXiv:2501.12372},
+%   year = {2025}
+% }

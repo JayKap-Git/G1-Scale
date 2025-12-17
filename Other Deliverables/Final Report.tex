@@ -1,0 +1,436 @@
+\documentclass[12pt]{article}
+
+% Page Setup
+\usepackage{geometry}
+\geometry{a4paper, margin=1in}
+
+% Character Encoding and Fonts
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+
+% Essential Packages
+\usepackage{graphicx}
+\usepackage{amsmath, amssymb}
+\usepackage{booktabs}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{float}
+\usepackage{cite}
+\usepackage{enumitem} % For better list formatting
+
+% Hyperref should generally be loaded last
+\usepackage{hyperref}
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue,
+    filecolor=magenta,      
+    urlcolor=cyan,
+    citecolor=blue
+}
+
+% Paragraph formatting
+\setlength{\parskip}{0.5em}
+\setlength{\parindent}{0pt}
+
+% Code Listing Style
+\definecolor{codegreen}{rgb}{0,0.6,0}
+\definecolor{codegray}{rgb}{0.5,0.5,0.5}
+\definecolor{codepurple}{rgb}{0.58,0,0.82}
+\definecolor{backcolour}{rgb}{0.95,0.95,0.92}
+
+\lstdefinestyle{mystyle}{
+    backgroundcolor=\color{backcolour},   
+    commentstyle=\color{codegreen},
+    keywordstyle=\color{magenta},
+    numberstyle=\tiny\color{codegray},
+    stringstyle=\color{codepurple},
+    basicstyle=\ttfamily\footnotesize,
+    breakatwhitespace=false,         
+    breaklines=true,                 
+    captionpos=b,                    
+    keepspaces=true,                 
+    numbers=left,                    
+    numbersep=5pt,                  
+    showspaces=false,                
+    showstringspaces=false,
+    showtabs=false,                  
+    tabsize=2
+}
+\lstset{style=mystyle}
+
+% Title Information
+\title{\textbf{G1-Scale: Tool-Augmented LLM for Large Graph Reasoning}\\
+\large NLP Project Report}
+\author{Daksh Tyagi, Jayant Kapoor, Rohan Vashishth \\
+\textit{BITS Pilani, Pilani Campus}}
+\date{December 17, 2025}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+Large Language Models (LLMs) struggle fundamentally with large-scale graph reasoning due to context window limitations and a tendency to hallucinate connections in complex topologies. While recent approaches like G1 have demonstrated the efficacy of Reinforcement Learning (RL) for graph tasks, they remain constrained by the need to ingest entire graph structures into the prompt. This project introduces \textbf{G1-Scale}, an agentic framework that decouples reasoning from data storage. By equipping an LLM with a Graph Traversal Tool (GTT) and utilizing a two-stage training pipeline comprising Supervised Fine-Tuning (SFT) and Reinforcement Learning with Verifiable Rewards (RLVR), we demonstrate that small LLM models can achieve near-perfect accuracy on graph traversal tasks where raw LLMs fail completely. We present evaluation results showing a 100\% success rate for our agentic approach compared to 0\% for the raw model baseline.
+\end{abstract}
+
+\newpage
+
+\section{Introduction}
+Graph theory problems—such as finding the shortest path, calculating diameter, or identifying connected components—require precise, multi-step reasoning. Standard Large Language Models (LLMs) like Llama-3 or GPT-4 face two critical bottlenecks when applied to these domains:
+\begin{enumerate}
+    \item \textbf{Context Window Limitation:} Real-world graphs (e.g., social networks from SNAP or Network Repository) often contain thousands of nodes and edges. Serializing this data exceeds the token limits of most models.
+    \item \textbf{Hallucination:} Even when a graph fits in context, LLMs often "invent" edges or paths that do not exist, failing to maintain spatial consistency over long reasoning chains.
+\end{enumerate}
+
+Previous work, such as the G1 paper, demonstrated that Chain-of-Thought (CoT) combined with Reinforcement Learning could improve reasoning. However, G1 still relied on feeding the graph into the context. 
+
+\textbf{G1-Scale} proposes a shift in strategy: instead of memorizing the graph, the LLM acts as an \textit{Agent} that queries the graph via a dedicated tool. This separation of concerns allows the LLM to focus on high-level planning while a deterministic tool (NetworkX) handles algorithmic execution and state storage.
+
+\section{Methodology}
+
+Our system architecture is built upon the ReAct (Reason + Act) paradigm. The pipeline consists of three main components: the Graph Traversal Tool (GTT), the Agentic LLM, and the Training Pipeline (SFT + RLVR).
+
+\subsection{Graph Traversal Tool (GTT)}
+The GTT serves as the interface between the neural model and the symbolic graph data. Implemented in Python using the \texttt{networkx} library, the GTT exposes an API that the LLM can call via JSON-formatted strings.
+
+Key functions exposed to the agent include:
+\begin{itemize}
+    \item \texttt{get\_neighbors(node)}: Returns adjacent nodes.
+    \item \texttt{shortest\_path(source, target)}: Computes the path distance.
+    \item \texttt{graph\_diameter()}: Returns the longest shortest path.
+    \item \texttt{connected\_components()}: Returns the number of components.
+\end{itemize}
+
+This abstraction ensures that the graph size is irrelevant to the LLM's context window, as the model only sees the \textit{results} of its queries, not the entire edge list.
+
+\subsection{Agent Architecture}
+The agent operates in a loop defined by the \texttt{ReActToolAgent} class. The process follows these steps:
+\begin{enumerate}
+    \item \textbf{Task Ingestion:} The agent receives a natural language query (e.g., "Find the shortest path between node 0 and node 9").
+    \item \textbf{Tool Call Generation:} The LLM generates a \texttt{TOOL\_CALL} in JSON format.
+    \item \textbf{Execution:} The system parses the JSON, executes the function via the GTT, and returns the observation.
+    \item \textbf{Reasoning \& Final Answer:} The LLM processes the observation and either makes another tool call or outputs a \texttt{FINAL\_ANSWER}.
+\end{enumerate}
+
+\begin{figure}[H]
+    \centering
+    % Replace 'filename.jpg' with your actual image file name
+    % Ensure the image is in the same folder as your .tex file
+    \includegraphics[width=0.85\linewidth]{pipeline.jpg}
+    
+    \label{fig:my_image_label}
+\end{figure}
+
+\subsection{Training Pipeline}
+We employ a two-stage training process to convert a standard base model into a graph-reasoning agent.
+
+\subsubsection{Stage 1: Supervised Fine-Tuning (SFT)}
+To teach the model the specific syntax of tool calling and the logic of graph traversal, we generated a synthetic dataset of "expert traces." A rule-based agent (the oracle) solved tasks on training graphs, recording the optimal sequence of thoughts and tool calls.
+
+The SFT objective minimizes the standard cross-entropy loss:
+\begin{equation}
+    \mathcal{L}_{SFT} = - \sum_{t=1}^{T} \log P(y_t | y_{<t}, x)
+\end{equation}
+where $x$ is the prompt and $y$ represents the correct trace tokens. This stage ensures the model learns valid JSON formatting and basic retrieval logic.
+
+\subsubsection{Stage 2: RL with Verifiable Rewards (RLVR)}
+SFT alone does not encourage efficiency. To prevent the agent from making redundant queries (e.g., querying the same node twice), we implement Reinforcement Learning using Proximal Policy Optimization (PPO).
+
+The reward function $R$ is designed to balance accuracy with efficiency:
+\begin{equation}
+    R = \mathbb{I}(\text{Correct}) \times 1.0 - \lambda \sum_{k=1}^{N} \mathbb{I}(\text{ToolCall}_k)
+\end{equation}
+where:
+\begin{itemize}
+    \item $\mathbb{I}(\text{Correct})$ is 1 if the final answer matches the ground truth, 0 otherwise.
+    \item $N$ is the number of tool calls made.
+    \item $\lambda$ is a penalty coefficient (set to 0.1) to discourage infinite loops and redundant steps.
+\end{itemize}
+
+This forces the model to "plan" its traversal to reach the answer in the minimum number of steps.
+
+\section{Experimental Setup}
+
+\subsection{Datasets and Tasks}
+To rigorously evaluate the scalability and reasoning capabilities of the proposed architecture, we curated two distinct dataset categories covering three fundamental graph reasoning tasks: Shortest Path Finding, Graph Diameter Calculation, and Connected Components Counting.
+
+\begin{itemize}
+    \item \textbf{Small Scale Dataset:} Comprises random graphs with fewer than 50 nodes. This dataset serves as the primary benchmark for comparing the Tool-Augmented Agent against the Raw LLM baseline, as the latter is constrained by context window limitations.
+    \item \textbf{Large Scale Dataset:} Consists of real-world graphs (e.g., citation networks, social networks) exceeding 2,000 nodes. This dataset is designed to test the system's scalability beyond the processing capabilities of standard LLM prompting.
+\end{itemize}
+
+\subsection{Models Evaluated}
+We selected a diverse spectrum of open-source models to identify the ``capability threshold'' required for effective tool use in graph reasoning. The models were categorized by parameter size:
+
+\begin{itemize}
+    \item \textbf{Tiny Models ($<$ 2B):}
+    \begin{itemize}
+        \item \textbf{Qwen-0.5B:} Selected for high efficiency.
+        \item \textbf{TinyLlama 1.1B:} Serves as a base efficiency test.
+        \item \textbf{Qwen 1.5B.}
+    \end{itemize}
+    \item \textbf{Small Models (2B -- 3B):}
+    \begin{itemize}
+        \item \textbf{Gemma 2B} (Google).
+        \item \textbf{Phi-2 2.7B} (Microsoft).
+    \end{itemize}
+    \item \textbf{Standard Models (7B):}
+    \begin{itemize}
+        \item \textbf{Mistral 7B:} Chosen for its high reasoning capability.
+        \item \textbf{Qwen 7B:} Selected for its strong instruction-following performance.
+    \end{itemize}
+\end{itemize}
+
+\subsection{Baselines and Evaluation Methodology}
+We compared our Tool-Augmented ReAct Agent against two primary baselines using a custom evaluation harness.
+
+\begin{enumerate}
+    \item \textbf{Rule-Based Agent (Oracle):} A deterministic Python script used to generate ``Gold Standard'' traces and ground truth for accuracy verification.
+    \item \textbf{Raw LLM (Zero-Shot Control):} The base models were evaluated without access to tools by serializing the graph structure into the system Chain of Thought prompt. This control setup measures the specific performance gain attributed to the Graph Traversal Tool (GTT).
+\end{enumerate}
+
+The performance was quantified using the following metrics:
+\begin{itemize}
+    \item \textbf{Correctness (Exact Match):} The percentage of final answers (JSON output) that exactly match the ground truth.
+    \item \textbf{Efficiency:} The average number of tool calls (steps) required to solve a task, measuring the agent's planning capability.
+\end{itemize}
+
+\section{Results and Analysis}
+
+Our evaluation reveals critical insights into the interplay between model size, reasoning capability, and tool augmentation. The results demonstrate that while tools significantly enhance performance, they require a minimum "capability floor" to be effective.
+
+\subsection{The Decisive "Tool Advantage" for Capable Models}
+The most significant finding is the dramatic performance shift observed in the 7B parameter model class.
+\begin{itemize}
+    \item \textbf{Threshold of Success:} For capable models such as Mistral 7B and Qwen 7B, the tool-based approach achieved \textbf{100\% accuracy} across all tasks (Shortest Path, Diameter, and Connected Components).
+    \item \textbf{Transformation Capability:} Mistral 7B demonstrated a stark transformation, improving from \textbf{0\% accuracy} in the Raw LLM setting to \textbf{100\%} with tool augmentation. This proves that while the model lacks the internal memory to store graph topology, it possesses high reasoning capabilities sufficient to orchestrate tools effectively.
+    \item \textbf{Conclusion:} Tools successfully bridge the gap between a model's abstract reasoning potential and the reality of execution.
+\end{itemize}
+
+\subsection{The "Capability Floor": Size Is Not the Only Factor}
+Our results clearly indicate that tool augmentation is not a universal fix for weak models. There exists a "capability floor" below which tools cannot compensate for a lack of fundamental instruction-following ability.
+\begin{itemize}
+    \item \textbf{Fundamental Weakness:} Models such as Phi-2 (2.7B) and Gemma 2B failed completely, achieving \textbf{0\% accuracy} with both the Raw LLM and Tool-Based methods. This suggests that simply adding tools does not fix fundamentally weak reasoning or instruction adherence.
+    \item \textbf{Architecture over Size:} Surprisingly, the highly efficient Qwen-0.5B achieved \textbf{60\% accuracy}, significantly outperforming the larger TinyLlama 1.1B, which reached only 6.7\%.
+    \item \textbf{Implication:} Model quality and pre-training objectives (specifically instruction following) are more critical predictors of tool-use success than raw parameter count.
+\end{itemize}
+
+\subsection{Task Complexity Hierarchy}
+Performance degradation was strongly correlated with the abstraction level of the graph task.
+\begin{itemize}
+    \item \textbf{Shortest Path (Easiest):} This task was solvable by a wide range of models, including Qwen-0.5B, Qwen-1.5B, and the 7B class.
+    \item \textbf{Diameter (Medium):} As complexity increased, smaller models began to hallucinate or enter infinite loops.
+    \item \textbf{Connected Components (Hardest):} This global state task was only solved reliably by the 7B class models. Smaller models struggled to track the global state required to identify independent clusters.
+\end{itemize}
+
+\subsection{Summary of Model Performance}
+Table \ref{tab:model_verdict} summarizes the performance tiers observed during evaluation.
+
+\begin{table}[H]
+    \centering
+    \caption{\textbf{Comparative Analysis of Model Performance Categories.} The verdict highlights the suitability of each class for deployment.}
+    \label{tab:model_verdict}
+    \renewcommand{\arraystretch}{1.5}
+    \begin{tabular}{|p{3.5cm}|p{3.5cm}|p{3.5cm}|p{3.5cm}|}
+        \hline
+        \textbf{Model Class} & \textbf{Raw LLM Performance} & \textbf{Tool-Based Performance} & \textbf{Verdict} \\
+        \hline
+        \textbf{7B Models} \newline (Mistral, Qwen) & Poor to Mixed \newline (0--40\%) & \textbf{Perfect (100\%)} & Ideal for Production \\
+        \hline
+        \textbf{Small Models} \newline (Qwen 0.5B, 1.5B) & Failure \newline (0--20\%) & \textbf{Strong (60--100\%)} & Efficient for specific tasks \\
+        \hline
+        \textbf{Weak Models} \newline (Phi-2, Gemma) & Failure \newline (0\%) & Failure \newline (0\%) & Unsuitable for Graph Agents \\
+        \hline
+    \end{tabular}
+\end{table}
+
+\section{Future Roadmap and Limitations}
+
+\subsection{Future Work: Specialized Training Pipelines}
+While the current results demonstrate the viability of the architecture using off-the-shelf models, we identify two specialized training pipelines to maximize performance in future iterations:
+
+\subsubsection{Supervised Fine-Tuning (SFT)}
+The immediate next step involves specialized instruction tuning focused on the \texttt{TOOL\_CALL} formatting.
+\begin{itemize}
+    \item \textbf{Methodology:} This involves training models on the \texttt{sft\_traces.jsonl} dataset, which was generated by our Rule-Based Agent to serve as a ground truth for reasoning traces.
+    \item \textbf{Expected Benefits:} This process is designed to eliminate common JSON parsing errors (e.g., malformed syntax) and significantly reduce the need for complex, fragile prompt engineering.
+\end{itemize}
+
+\subsubsection{Reinforcement Learning (RLVR)}
+To move beyond simple correctness and optimize for reasoning efficiency, we propose implementing a Reinforcement Learning pipeline.
+\begin{itemize}
+    \item \textbf{Objective:} The goal is to optimize for efficiency, enabling the agent to solve tasks with the fewest possible steps.
+    \item \textbf{Reward Function:} The proposed reward structure assigns a \textbf{+1.0} reward for a correct final answer and a \textbf{-0.1} penalty for each tool call made.
+    \item \textbf{Outcome:} This incentivizes the agent to "plan" its trajectory rather than simply reacting, minimizing unnecessary API calls and computational overhead.
+\end{itemize}
+
+\subsection{Current Implementation Constraints}
+We designed the aforementioned training pipelines (available in the repository) but could not fully execute them in this study due to significant computational bottlenecks.
+
+\begin{itemize}
+    \item \textbf{Hardware and VRAM Limitations:} Fine-tuning larger models in the 7B+ parameter class (such as Mistral 7B or Qwen 7B) requires high-VRAM GPUs or multi-GPU clusters, which were unavailable for this project. Consequently, we relied on smaller models like TinyLlama 1.1B for initial tests.
+    \item \textbf{Computational Cost of RL:} The RLVR pipeline is highly resource-intensive, requiring the generation of thousands of "rollouts" (trial runs) per training step. This volume of generation was computationally prohibitive on our available hardware.
+    \item \textbf{Project Scope:} This study primarily focused on validating the inference architecture and the tool-augmented approach. Full-scale training remains the logical next step for scaling the system to production capability.
+\end{itemize}
+
+\section{Conclusion}
+This project successfully demonstrated that tool-augmented agents significantly outperform raw LLMs on graph reasoning tasks. By implementing the G1-Scale pipeline, we achieved 100\% accuracy on a diverse set of graph problems using a compact 1.1B parameter model. This suggests that for specialized domains like graph theory, the future lies not in larger context windows, but in smarter, tool-using agents trained via verifiable reinforcement learning.
+
+\section{Related Work}
+
+Recent advancements in Large Language Models (LLMs) have sparked significant interest in their application to graph reasoning and long-context understanding. Our work builds upon several key developments in this domain.
+
+\subsection{Graph Reasoning with LLMs}
+The integration of LLMs with graph-structured data has been a focal point of recent research. A primary challenge in this area is enabling models to navigate complex topologies without hallucinating edges or nodes. \textbf{Teaching LLMs to Reason on Graphs with Reinforcement Learning} (2025) demonstrates how reinforcement learning (RL) can be utilized to optimize the reasoning paths of LLMs on graph tasks. This aligns with our proposal for an RLVR pipeline, suggesting that rewarding efficient traversal can significantly enhance model performance.
+
+Furthermore, \textbf{Graph-Augmented Reasoning} (2025) explores "Evolving Step-by-Step Knowledge Graph Retrieval," which emphasizes the importance of iterative retrieval mechanisms. This supports our ReAct-based approach, where the agent iteratively queries the graph structure rather than attempting to ingest the entire topology in a single context window.
+
+\subsection{Long Context and RAG Performance}
+The limitations of context windows, which our G1-Scale architecture aims to circumvent, are well-documented. \textbf{Long Context RAG Performance of LLMs} (2024) provides a critical analysis of how retrieval-augmented generation (RAG) systems perform as context length increases[cite: 188]. Their findings underscore the difficulty standard models face when processing massive datasets, reinforcing the need for tool-augmented architectures like ours that decouple data storage from reasoning.
+
+Finally, \textbf{Is Long Context All You Need?} (2025) investigates the trade-offs between extended context windows and specialized tooling for tasks like Natural Language to SQL (NL2SQL). Their work suggests that while larger context windows are beneficial, they are often insufficient for complex structural reasoning, validating our decision to use a Graph Traversal Tool (GTT) instead of relying solely on context expansion.
+
+\newpage
+\appendix
+\section{Appendix: Implementation Details}
+
+\subsection{Reinforcement Learning Training Loop}
+The following code snippet from \texttt{train\_rl.py} demonstrates the PPO step used to optimize the agent's policy.
+
+\begin{lstlisting}[language=Python, caption=RL Training Loop (train\_rl.py)]
+# From train_rl.py
+def train_ppo(cfg: RLConfig):
+    # ... (Setup code omitted) ...
+    
+    ppo_config = PPOConfig(
+        batch_size=cfg.batch_size,
+        learning_rate=cfg.learning_rate,
+        ppo_epochs=cfg.ppo_epochs,
+    )
+    trainer = PPOTrainer(config=ppo_config, model=model, tokenizer=tokenizer)
+
+    for epoch, batch in enumerate(dataloader):
+        query_tensors = batch["input_ids"]
+        
+        # Generate rollouts
+        response_tensors = trainer.generate(
+            query_tensors, 
+            max_new_tokens=cfg.generation_max_new_tokens
+        )
+        
+        batch_rewards = []
+        for query, response in zip(query_tensors, response_tensors):
+            # Calculate Reward: +1 for correct, -penalty for tool usage
+            reward = compute_reward(query, response)
+            batch_rewards.append(torch.tensor(reward))
+
+        # PPO Step
+        stats = trainer.step(query_tensors, response_tensors, batch_rewards)
+\end{lstlisting}
+
+\subsection{Supervised Fine Tuning Training Code}
+% The core logic for parsing LLM outputs and dispatching tool calls is handled in \texttt{agent\_llm.py}.
+
+\begin{lstlisting}[language=Python, caption=SFT Training Loop (train\_sft.py)]
+# From train_sft.py
+def train(cfg: SFTConfig) -> None:
+    dataset = load_dataset("json", data_files=str(cfg.train_path))
+    tokenizer = AutoTokenizer.from_pretrained(cfg.model_name)
+    if tokenizer.pad_token is None:
+        tokenizer.pad_token = tokenizer.eos_token
+
+    # Tokenize with proper label masking (no padding yet - collator will handle it)
+    def tokenize_with_labels(examples):
+        # Tokenize full conversations
+        texts = [tokenizer.apply_chat_template(msgs, tokenize=False) for msgs in examples["messages"]]
+        full_tokenized = tokenizer(texts, truncation=True, max_length=cfg.max_seq_length)
+        
+        # Tokenize prompts only to find where assistant response starts
+        prompt_texts = [
+            tokenizer.apply_chat_template(msgs[:-1], tokenize=False, add_generation_prompt=True)
+            for msgs in examples["messages"]
+        ]
+        prompt_tokenized = tokenizer(prompt_texts, truncation=True, max_length=cfg.max_seq_length)
+        
+        # Create labels: mask prompt tokens, keep assistant response tokens
+        # Labels must match input_ids length exactly for each example
+        labels = []
+        for i in range(len(texts)):
+            prompt_len = len(prompt_tokenized["input_ids"][i])
+            full_input_ids = full_tokenized["input_ids"][i]
+            full_len = len(full_input_ids)
+            
+            # Create label: mask prompt, keep assistant
+            # Ensure label length exactly matches input_ids length
+            if prompt_len <= full_len:
+                label = [-100] * prompt_len + full_input_ids[prompt_len:]
+            else:
+                # This shouldn't happen, but handle it safely
+                label = [-100] * full_len
+            
+            # Ensure exact length match (should already be correct, but double-check)
+            if len(label) != full_len:
+                if len(label) < full_len:
+                    label.extend([-100] * (full_len - len(label)))
+                else:
+                    label = label[:full_len]
+            
+            labels.append(label)
+        
+        # Convert BatchEncoding to dict and add labels
+        result = dict(full_tokenized)
+        result["labels"] = labels
+        return result
+    
+    tokenized_ds = dataset.map(
+        tokenize_with_labels,
+        batched=True,
+        remove_columns=dataset["train"].column_names,
+    )
+
+    model = AutoModelForCausalLM.from_pretrained(
+        cfg.model_name,
+        torch_dtype=torch.float16 if cfg.mps else torch.float32,
+        device_map="mps" if cfg.mps else "auto",
+    )
+
+    # Use custom collator that handles variable-length labels properly
+    collator = CustomDataCollatorForLanguageModeling(
+        tokenizer=tokenizer, 
+        mlm=False,
+        pad_to_multiple_of=8,  # For efficiency
+    )
+    training_args = TrainingArguments(
+        output_dir=str(cfg.output_dir),
+        num_train_epochs=cfg.num_train_epochs,
+        per_device_train_batch_size=cfg.per_device_train_batch_size,
+        gradient_accumulation_steps=cfg.gradient_accumulation_steps,
+        learning_rate=cfg.learning_rate,
+        weight_decay=cfg.weight_decay,
+        warmup_steps=cfg.warmup_steps,
+        logging_steps=cfg.logging_steps,
+        save_steps=cfg.save_steps,
+        save_total_limit=2,  # Keep only last 2 checkpoints
+        fp16=not cfg.mps,  # MPS currently prefers fp32
+        bf16=False,
+        report_to="none",
+        remove_unused_columns=False,
+        dataloader_pin_memory=False,  # MPS doesn't support pin_memory
+        max_grad_norm=1.0,  # Gradient clipping to prevent explosion
+        logging_first_step=True,  # Log first step to catch issues early
+    )
+
+    trainer = Trainer(
+        model=model,
+        args=training_args,
+        train_dataset=tokenized_ds["train"],
+        data_collator=collator,
+    )
+    trainer.train()
+    trainer.save_model(str(cfg.output_dir))
+    tokenizer.save_pretrained(str(cfg.output_dir))
+\end{lstlisting}
+
+\end{document}

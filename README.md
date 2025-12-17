@@ -19,7 +19,6 @@ A comprehensive prototype system for evaluating Large Language Models (LLMs) on 
 - [Supported Models](#supported-models)
 - [Graph Tasks](#graph-tasks)
 - [Architecture](#architecture)
-- [Documentation](#documentation)
 - [Contributing](#contributing)
 
 ## 🎯 Overview
